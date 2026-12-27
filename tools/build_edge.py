@@ -68,6 +68,7 @@ def main():
             file.write(
                 "const " + key + "=" + json.dumps(value, separators=(",", ":")) + ";\n"
             )
+        file.write((ROOT / "edge/gemini.mjs").read_text(encoding="utf8") + "\n")
         file.write((ROOT / "edge/worker.mjs").read_text(encoding="utf8"))
 
 

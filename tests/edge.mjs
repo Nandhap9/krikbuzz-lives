@@ -6,6 +6,7 @@ import worker from '../dist/worker.mjs';
 
 const db = new DatabaseSync(':memory:');
 db.exec(readFileSync('edge/0001.sql', 'utf8'));
+db.exec(readFileSync('edge/0002.sql', 'utf8'));
 const env = {
   DB: {
     prepare(query) {

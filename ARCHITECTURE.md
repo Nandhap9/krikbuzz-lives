@@ -61,18 +61,24 @@ The model has no SQL access. Application code owns all numbers, names, targets a
 
 | Feature | Model input and allowed output | Failure behaviour |
 | --- | --- | --- |
-| Commentary | Only the delivery and three accurate alternatives. The provider returns a permitted index. A later `commentary` event updates the original sequence. | Keep the immediately available line. |
+| Commentary | Each delivery has three accurate leads and three optional endings including a score or over total. Gemini returns one allowed composition per record. A later `commentary` event updates the original sequence. | Keep the immediately available line. |
 | Match questions | A full-question grammar identifies a supported statistic. The application computes the answer from one snapshot. A model may choose one related supporting fact from a small allowed set. | Unknown intents receive a refusal. Invalid model output cannot change the primary answer. |
 | Innings highlights | Six verified facts. A valid response has three distinct, in-range integer IDs. | Show the first three grounded facts. |
 | Chat | Untrusted message text following the explicit abuse filter. The provider can allow or block. | An unavailable configured moderator fails closed. Without a key the fallback uses a local Naive Bayes classifier trained on synthetic fan chat. |
 
 The finite set of supported questions is intentional. The service can report the current score, top scorer, batting pair, bowler, boundaries, partnership, wickets, extras, recent over, target and required rate. It refuses unsupported history, personal questions, forecasts and instructions to fabricate a score. The top scorer is for the current innings, including dismissed batters. Ties return all joint leaders.
 
-The public demo's `edge/commentary.txt` contains one AI-written line per generated delivery. The build checks line count and outcome codes. No runtime LLM credentials were provisioned for the public deployment. The fallback classifier has limited English coverage. Multilingual moderation needs further testing.
+The Worker uses a server-only Gemini API key. It calls the fixed Google generateContent endpoint with structured output types. There is no generic public prompt endpoint. The application validates every output before applying it. A caller can inspect operational states at `/api/ai/status`. This endpoint never returns prompts, key material or provider errors.
+
+A new delivery goes to each socket before any model call. The Worker batches up to 32 records of the repeating simulation, each with its own facts and choices. Gemini returns indices 0–8. The server combines a lead with an optional ending, inserting only the names and statistics from that record. The original prepared commentary remains available immediately. Late results update the existing sequence. Stored results are reused across identical cycles. This avoids a paid-scale request volume for the free demo. The random Python simulator instead caches a style per outcome and renders each new delivery from its own values.
+
+A conditional write in D1 elects one producer per batch or completed innings for 65 seconds. Successful results are stored in `ai_artifacts`. Change the artifact version when changing the simulation. AI task counters in `ai_usage` bound requests across isolates. Google can apply tighter per-project quotas. A quota or credential failure pauses that task for a minute. Without an approved chat decision the message stays unpublished. Explicit abuse and local risk checks run before Gemini. The server filters likely contact details and keys. No automatic filter can catch all private text.
+
+All questions must first match a supported intent. The server supplies the answer from that sequence with an allowlist of optional evidence. Only the selected evidence ID can change what the fan sees. The model never writes the final numeric text. The labels `answerSource`, `commentarySource`, `summarySource` and `moderationSource` distinguish validated model decisions from local behaviour.
 
 ## What runs on the public link
 
-`tools/build_edge.py` calls the same Python engine to score a reproducible 249-delivery cycle. It packages the state after each delivery, allowed facts, commentary, moderation weights and static assets into a Worker. `edge/worker.mjs` handles the endpoints. `edge/0001.sql` is the D1 schema.
+`tools/build_edge.py` calls the same Python engine to score a reproducible 249-delivery cycle. It packages the state after each delivery, allowed facts, commentary, moderation weights and static assets into a Worker. `edge/worker.mjs` handles the endpoints. `edge/gemini.mjs` provides the Gemini integration. Apply the D1 schema migrations `edge/0001.sql` and `edge/0002.sql` in order.
 
 The server computes the current sequence from a persisted epoch, a 2,450 ms interval and any admin advances. For a sequence `s`, the immutable delivery index is `(s - 1) mod 249`. D1 stores each sequence, its frame index, timestamp and any provider choice. The clock keeps progressing without a permanently running process. When idle, missing rows are materialised in batches on the next request. The stable mapping permits exact replay during backfill. Changing the tape requires a new version or new database to preserve old history.
 

@@ -154,6 +154,16 @@ def create_app(path=None, *, simulate=True, seed=52, interval=2450, redis_url=No
     async def health():
         return {"status": "ok"}
 
+    @app.get("/api/ai/status")
+    async def ai_status():
+        return {
+            "provider": "Gemini"
+            if st.ai.gemini
+            else ("openai-compatible" if st.ai.key else "local"),
+            "configured": bool(st.ai.key),
+            "model": st.ai.model if st.ai.key else None,
+        }
+
     @app.get("/api/matches")
     async def matches():
         with store.transaction(path) as db:
@@ -173,6 +183,9 @@ def create_app(path=None, *, simulate=True, seed=52, interval=2450, redis_url=No
                 chats=store.chats(db),
                 leaderboard=store.board(db),
                 aiConfigured=bool(st.ai.key),
+                aiProvider="Gemini"
+                if st.ai.gemini
+                else ("provider" if st.ai.key else "local"),
                 pushKey=os.getenv("VAPID_PUBLIC_KEY") if push.enabled() else None,
             )
 

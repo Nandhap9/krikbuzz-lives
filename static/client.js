@@ -96,7 +96,7 @@ async function request(url, body, method = body ? 'POST' : 'GET') {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
         ...(account ? { Authorization: 'Bearer ' + account.token } : {}),
       },
-      signal: AbortSignal.timeout(9500),
+      signal: AbortSignal.timeout(body && /\/(ask|chat)$/.test(url) ? 13500 : 9500),
     });
   } catch {
     throw Error('Unable to connect. Please try again.');
@@ -143,7 +143,7 @@ function renderTab() {
     $('card').innerHTML =
       scorecard(match.score) +
       (match.previous
-        ? `<div class="highlights"><h3>${match.previous.score.team} innings highlights</h3><ul>${match.previous.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul></div><details><summary>Previous innings</summary>${scorecard(match.previous.score)}</details>`
+        ? `<div class="highlights"><h3>${match.previous.score.team} innings highlights${match.previous.summarySource === 'gemini' ? ' · Gemini' : ''}</h3><ul>${match.previous.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul></div><details><summary>Previous innings</summary>${scorecard(match.previous.score)}</details>`
         : '');
   } else if (tab === 'over') {
     const grouped = new Map();
@@ -177,7 +177,7 @@ function renderFeed() {
     if ((b.overComplete || b.inningsComplete) && filter === 'All balls') {
       html += `<div class="endover"><b>${b.inningsComplete ? 'End of innings' : 'End of over ' + b.over}</b><span>${b.overRuns} runs · ${b.team} ${b.score.runs}/${b.score.wickets}</span></div>`;
     }
-    html += `<article class="delivery ${b === subset[0] ? 'latest' : ''}"><time>${b.ball}</time>${badge(b.outcome)}<div><b>${esc(b.bowler)} to ${esc(b.batter)}</b><p>${esc(b.commentary)}</p></div></article>`;
+    html += `<article class="delivery ${b === subset[0] ? 'latest' : ''}"><time>${b.ball}</time>${badge(b.outcome)}<div><b>${esc(b.bowler)} to ${esc(b.batter)}</b><p>${esc(b.commentary)}${b.commentarySource === 'gemini' ? ' <small class="ai-credit">Gemini</small>' : ''}</p></div></article>`;
   }
   $('commentary').innerHTML = html || '<p class="empty">No matching deliveries in the recent feed.</p>';
   $('more').hidden = subset.length <= visible;
@@ -463,6 +463,8 @@ function chatPanel() {
     'Fan chat',
     `<div id="messages" role="log" aria-label="Match chat"></div>${account ? `<form id="chatForm" class="compose"><input aria-label="Chat message" name="text" placeholder="Share a thought…" required maxlength="280" autocomplete="off"><button aria-label="Send message">${icon('send')}</button></form><p class="error" role="alert"></p>` : '<button id="chatLogin" class="wide primary">Sign in to chat</button>'}`,
   );
+  if ($('aiNote') && !$('aiNote').hidden)
+    $('messages').insertAdjacentHTML('afterend', '<p class="ai-note">Public chat · Messages may be reviewed by Gemini. Avoid personal details.</p>');
   messages();
   if (!account) {
     $('chatLogin').onclick = () => auth(false, 'chat');
@@ -536,7 +538,7 @@ async function ask(q) {
   el.textContent = 'Reading the scorecard…';
   try {
     const r = await request(api + '/ask', { question: q });
-    el.innerHTML = `<small>${esc(q)} · Ball #${r.seq}</small>${esc(r.answer)}`;
+    el.innerHTML = `<small>${esc(q)} · Ball #${r.seq}${r.answerSource === 'gemini' ? ' · Gemini' : ''}</small>${esc(r.answer)}`;
     $('question').reset();
   } catch (e) {
     el.textContent = e.message;
@@ -701,12 +703,14 @@ function receive(e) {
     const b = feed.find((b) => b.seq === msg.seq);
     if (b) {
       b.commentary = msg.commentary;
+      b.commentarySource = msg.commentarySource || 'provider';
       b.ai = true;
       if (tab === 'feed') renderFeed();
     }
   }
   if (msg.type === 'summary' && match.previous?.score.innings === msg.innings) {
     match.previous.highlights = msg.highlights;
+    match.previous.summarySource = msg.summarySource;
     renderTab();
   }
 }
@@ -776,6 +780,7 @@ async function boot() {
   try {
     const data = await request(api);
     pushKey = data.pushKey;
+    if ($('aiNote')) $('aiNote').hidden = data.aiProvider !== 'Gemini';
     if (!match || data.match.seq < lastSeq) {
       match = data.match;
       feed = data.balls;

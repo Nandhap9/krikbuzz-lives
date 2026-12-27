@@ -6,6 +6,7 @@ import os
 import re
 import unicodedata
 import logging
+import time
 from collections import Counter
 import httpx
 from . import moderation
@@ -242,15 +243,51 @@ class Assistant:
             "/"
         )
         self.model = os.getenv("LLM_MODEL", "llama-3.1-8b-instant")
-        self.key = os.getenv("LLM_API_KEY")
+        self.gemini = bool(os.getenv("GEMINI_API_KEY", "").strip())
+        self.key = os.getenv(
+            "GEMINI_API_KEY" if self.gemini else "LLM_API_KEY", ""
+        ).strip()
+        self.cooldown = 0.0
+        self.styles = {}
+        if self.gemini:
+            self.model = "gemini-3.5-flash-lite"
+            self.url = "https://generativelanguage.googleapis.com/v1beta/models/"
         self.slots = asyncio.Semaphore(8)
-        self.client = httpx.AsyncClient(timeout=3.5)
+        self.client = httpx.AsyncClient(timeout=9 if self.gemini else 3.5)
 
     async def ask_model(self, instruction, fields):
-        if not self.key:
+        if not self.key or time.monotonic() < self.cooldown:
             return None
         try:
-            async with asyncio.timeout(4), self.slots:
+            async with asyncio.timeout(9.5 if self.gemini else 4), self.slots:
+                if self.gemini:
+                    response = await self.client.post(
+                        self.url + self.model + ":generateContent",
+                        headers={"x-goog-api-key": self.key},
+                        json={
+                            "systemInstruction": {"parts": [{"text": instruction}]},
+                            "contents": [
+                                {
+                                    "role": "user",
+                                    "parts": [
+                                        {"text": json.dumps(fields, ensure_ascii=False)}
+                                    ],
+                                }
+                            ],
+                            "generationConfig": {"maxOutputTokens": 384},
+                        },
+                    )
+                    if response.status_code == 429:
+                        self.cooldown = time.monotonic() + 60
+                    response.raise_for_status()
+                    candidate = response.json()["candidates"][0]
+                    if candidate.get("finishReason") != "STOP":
+                        return None
+                    return "".join(
+                        p["text"]
+                        for p in candidate["content"]["parts"]
+                        if not p.get("thought")
+                    ).strip()
                 response = await self.client.post(
                     self.url + "/chat/completions",
                     headers={"Authorization": "Bearer " + self.key},
@@ -285,6 +322,9 @@ class Assistant:
 
     async def commentary(self, ball):
         lines = variants(ball)
+        outcome = ball["outcome"]
+        if self.gemini and outcome in self.styles:
+            return lines[self.styles[outcome]]
         result = await self.ask_model(
             "Act as a cricket commentator. Choose the most engaging accurate line for this delivery. Reply with its index only, 0, 1 or 2.",
             {
@@ -295,7 +335,12 @@ class Assistant:
                 "lines": lines,
             },
         )
-        return lines[int(result)] if result in ("0", "1", "2") else None
+        if result not in ("0", "1", "2"):
+            return None
+        if self.gemini:
+            # Only the style is reusable. Recompute all names and stats per ball.
+            self.styles[outcome] = int(result)
+        return lines[int(result)]
 
     async def summary(self, s):
         options = highlights(s)

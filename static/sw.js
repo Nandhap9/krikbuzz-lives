@@ -1,4 +1,4 @@
-const cacheId = 'krikbuzz-v1';
+const cacheId = 'krikbuzz-v2';
 const shell = [
   '/',
   '/index.html',

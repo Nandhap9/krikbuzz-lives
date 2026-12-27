@@ -46,11 +46,22 @@ Copy `.env.example` to `.env` for optional features. The following commands assu
 | --- | --- |
 | `DB_PATH` | Writable persistent SQLite file. Use a local disk. |
 | `REDIS_URL` | Optional Redis pub/sub for two processes sharing the same SQLite file. |
-| `LLM_API_KEY` | Server-side key for live commentary selection, highlight selection, chat moderation and related Q&A facts. |
+| `GEMINI_API_KEY` | Server-only Google AI Studio key for Gemini 3.5 Flash-Lite. Takes priority when set. |
+| `LLM_API_KEY` | Optional alternative provider when Gemini is disabled. |
 | `LLM_BASE_URL` and `LLM_MODEL` | Defaults target the [Groq OpenAI-compatible API](https://console.groq.com/docs/openai) and `llama-3.1-8b-instant`. Set both when using another compatible provider. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` | Python Web Push. Generate a fresh key pair with `python -m app.push`. Use a contact URI such as `mailto:admin@example.org` for the subject. Keep the private key secret. |
 
-**AI availability.** The hosted demo has no live provider key. It uses 249 AI-written, delivery-specific lines prepared from the simulated match, deterministic scorecard answers and highlights, and a small local text classifier plus abuse filters. The Python simulator creates new innings with random outcomes and uses factual fallback lines. With a provider configured, the server sends delivery facts, questions or chat text to that provider. It accepts only valid choices from the model. Malformed answers cannot overwrite scores. An unavailable configured moderator returns HTTP 503. Provider quotas matter at one call per live ball. Check costs and rate limits before enabling an unattended deployment.
+### Gemini setup
+
+The hosted demo uses [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite) on the match Worker. Vercel forwards API and WebSocket traffic. [Check the current AI status](https://krikbuzz-lives.vercel.app/api/ai/status). A configured key by itself does not verify a successful model call. Each feature appears there after first use. The live client credits Gemini only when a validated result was used.
+
+For a private local test, copy `.env.example` to `.env`, set `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey) and restart the Python server. Use a project on the free tier without billing for a no-charge demo. The shipped ZIP contains no credentials. Keep keys out of screenshots, Git history and browser code.
+
+For your own Worker deployment, set `GEMINI_API_KEY` as an encrypted runtime secret on the Worker before deploying. If using Wrangler, run `npx wrangler secret put GEMINI_API_KEY --config edge/wrangler.toml` for your own project and paste the key into the prompt. A Vercel-only environment variable cannot configure a separate Worker. Rotate a disclosed key on the backend, verify it, then revoke the old one in Google AI Studio.
+
+**Data and limits.** This is an adult developer demo. Only use synthetic questions and chat. Google may use free-tier inputs and outputs for product improvement. Public chat can be seen by everyone. Do not submit private or sensitive details. See [Google's terms](https://ai.google.dev/gemini-api/terms) and [your project's limits](https://aistudio.google.com/rate-limit). No billing automatically gets enabled by the code.
+
+Gemini picks factual commentary clauses per delivery, three distinct highlights per innings, a supporting fact for a supported question and a moderation verdict. It cannot set scores. With no key, the demo has prepared commentary, deterministic answers and highlights and a small local text classifier. A model timeout or quota error preserves the score and factual answer. Chat review fails closed with HTTP 503 if an enabled model is unavailable. Review [architecture and guardrails](ARCHITECTURE.md) before the walkthrough.
 
 **Admin.** Run `python -m app.admin admin@example.org` and use an unused address. The command prompts privately for a password. Sign up always creates a fan. No default administrator password exists. In a separate edge deployment, promote only a verified test account by its ID using the owner's D1 console. No role change endpoint is exposed.
 
@@ -61,6 +72,7 @@ The demo match ID is `demo`. Mutating fan actions require `Authorization: Bearer
 | Method | Path | Input or result |
 | --- | --- | --- |
 | GET | `/api/health` | `{"status":"ok"}` |
+| GET | `/api/ai/status` | Provider and configuration. The Worker also reports task states and cached commentary coverage. |
 | POST | `/api/auth/signup` | `{email,password,name}` → `{token,user}` |
 | POST | `/api/auth/login` | `{email,password}` → `{token,user}` |
 | POST | `/api/auth/logout` | Revoke the bearer session |
@@ -102,9 +114,12 @@ For another match server, change both the HTTP destination in `vercel.json` and 
 ```sh
 python -m tools.build_edge
 node tests/edge.mjs
+node tests/gemini.mjs
 ```
 
-The output is `dist/worker.mjs`. For a separate Cloudflare deployment, create a D1 database, apply `edge/0001.sql` once, copy `edge/wrangler.example.toml` to `edge/wrangler.toml` and fill in your own database ID. Bind the database as `DB`. Publish with your own Wrangler account. Set any provider key as a secret. Rebuild and redeploy the Worker after changing the client or engine. GitHub Pages serves only the link to the public service. It cannot run the WebSocket server.
+The Gemini test mocks Google by default. To run an opt-in live smoke test with isolated in-memory storage, set `GEMINI_API_KEY` in your process environment and run `node tests/gemini.mjs --live`. This sends synthetic prompts to Google and consumes quota.
+
+The output is `dist/worker.mjs`. For a separate Cloudflare deployment, create a D1 database, apply `edge/0001.sql` and `edge/0002.sql` in order once, copy `edge/wrangler.example.toml` to `edge/wrangler.toml` and fill in your own database ID. Bind the database as `DB`. Publish with your own Wrangler account. Set any provider key as a secret. Rebuild and redeploy the Worker after changing the client or engine. GitHub Pages serves only the link to the public service. It cannot run the WebSocket server.
 
 ## Credits and scope
 

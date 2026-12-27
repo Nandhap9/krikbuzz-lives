@@ -1,6 +1,13 @@
 # Verification record
 
-Checked on 22 December 2026 using a Linux development environment with Python 3.12 and Node 24.
+Initial checks on 22 December 2026 using a Linux development environment with Python 3.12 and Node 24.
+
+## Gemini and Vercel checks on 27 December 2026
+
+* The production Vercel domain served 400 of 400 live deliveries to 50 WebSocket clients. In this run the median was 164 ms, p95 was 182 ms and the maximum was 214 ms. Reconnection replay was ordered. This was the deployment check before enabling Gemini.
+* Ran the Worker with synthetic data and an in-memory database against the real Gemini 3.5 Flash-Lite API. Verified commentary batches, exactly three distinct highlights, a grounded answer and moderation of a benign message. A slower response initially exceeded the interactive deadline. The Worker now waits up to 9.5 seconds for an interactive response. Commentary and summary run separately from the delivery path.
+* Confirmed the public service returned Gemini commentary, three highlights and a top-scorer answer. A weather question received a refusal. The live-message moderation test used a local test database to avoid posting to public chat.
+* Ran 15 Python tests and the 50-client Python integration test. Ran the Node relay, Worker and Gemini tests. Simulated invalid output, blocking, authentication checks and 429 quota errors without using live prompts for those failure cases.
 
 ## Live connection tests
 
@@ -30,7 +37,7 @@ python -m tools.load_test https://krikbuzz-live-t20-a79c.nimbleturnip2048.chatgp
 
 ## Limits
 
-The live LLM provider was exercised with mocked responses only. The hosted version uses prepared commentary and local answers and filtering. VAPID key generation and parsing were checked, but a remote notification was not delivered to a physical device. Microphone recognition and installed offline behaviour were not tested on real phones. The Windows launcher and Docker configurations were prepared on Linux without a Windows host or Docker daemon.
+The December 22 run used a mocked provider. The December 27 run tested Gemini as described above. Future Gemini availability depends on account status and remaining quota. VAPID key generation and parsing were checked, but a remote notification was not delivered to a physical device. Microphone recognition and installed offline behaviour were not tested on real phones. The Windows launcher and Docker configurations were prepared on Linux without a Windows host or Docker daemon.
 
 These short runs establish observed performance at test time. Availability through 31 January 2027 and latency for every network or region remain unverified.
 

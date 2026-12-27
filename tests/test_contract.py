@@ -22,7 +22,11 @@ LOGIN = {"email": "fan@example.org", "password": "test match password"}
 
 class Contract(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, {"LLM_API_KEY": "", "REDIS_URL": ""}))
+        self.enterContext(
+            patch.dict(
+                os.environ, {"GEMINI_API_KEY": "", "LLM_API_KEY": "", "REDIS_URL": ""}
+            )
+        )
         path = self.enterContext(tempfile.TemporaryDirectory()) + "/demo.sqlite3"
         self.path = path
         self.app = create_app(path, simulate=False, seed=1)
@@ -233,7 +237,8 @@ class Contract(unittest.TestCase):
 
 class Guardrails(unittest.IsolatedAsyncioTestCase):
     async def test_real_client_with_stubbed_provider(self):
-        ai = Assistant()
+        with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            ai = Assistant()
         await ai.client.aclose()
         ai.key = "test-only"
         outputs = iter(
@@ -263,3 +268,42 @@ class Guardrails(unittest.IsolatedAsyncioTestCase):
             reply = await ai.answer("top scorer?", s, b)
             self.assertIn("6 runs", reply)
             self.assertNotIn("999", reply)
+
+    async def test_gemini_transport_styles_and_quota(self):
+        with patch.dict(
+            os.environ,
+            {"GEMINI_API_KEY": "unit-test", "LLM_BASE_URL": "https://example.invalid"},
+        ):
+            ai = Assistant()
+        await ai.client.aclose()
+        calls = []
+
+        def handle(req):
+            calls.append(req)
+            self.assertEqual(req.url.host, "generativelanguage.googleapis.com")
+            self.assertEqual(req.headers["x-goog-api-key"], "unit-test")
+            self.assertNotIn("unit-test", str(req.url))
+            self.assertNotIn(b"unit-test", req.content)
+            if len(calls) == 3:
+                return httpx.Response(429)
+            out = ["1", "BLOCK"][len(calls) - 1]
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [
+                        {"finishReason": "STOP", "content": {"parts": [{"text": out}]}}
+                    ]
+                },
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            ai.client = client
+            ball = deliver(new_innings(), "4", 1, 0)
+            self.assertEqual(await ai.commentary(ball), variants(ball)[1])
+            another = dict(ball, batter="A different batter")
+            self.assertIn("A different batter", await ai.commentary(another))
+            self.assertEqual(len(calls), 1)
+            self.assertFalse(await ai.allow("Test of review"))
+            self.assertIsNone(await ai.ask_model("Test", {}))
+            self.assertIsNone(await ai.ask_model("Test", {}))
+            self.assertEqual(len(calls), 3)

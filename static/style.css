@@ -706,6 +706,18 @@ main {
 .ask .title > i svg {
   color: var(--purple);
 }
+.ai-note {
+  margin: 10px 0;
+  color: #585369;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.ai-credit {
+  color: #60418e;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .suggest {
   margin: 16px 0;
   display: flex;
