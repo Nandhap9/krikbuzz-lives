@@ -1,0 +1,7 @@
+{
+  "name": "krikbuzz-live",
+  "private": true,
+  "scripts": {
+    "dev": "node tools/dev.cjs"
+  }
+}

@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db*
+.env
+.env.*
+!.env.example
+*.pem
+data/
+.ruff_cache/
+.DS_Store
+dist/
+edge/wrangler.toml
+.wrangler/

@@ -1,0 +1,8 @@
+fastapi==0.141.1
+uvicorn==0.52.1
+websockets==16.0
+httpx[socks]==0.28.1
+argon2-cffi==25.1.0
+redis==6.4.0
+pywebpush==2.5.0
+python-dotenv==1.2.2

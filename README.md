@@ -1,0 +1,108 @@
+# Krikbuzz Live
+
+[Open the match centre](https://krikbuzz-live-t20-a79c.nimbleturnip2048.chatgpt.site/) · [Architecture and interview notes](ARCHITECTURE.md) · [Repository](https://github.com/Nandhap9/krikbuzz-live)
+
+Follow a simulated India vs Australia T20. Each delivery updates the scoreboard, commentary and scorecard. Fans can call the next over, follow the points table, ask a match question or chat. A match takes roughly ten minutes, then the next game starts automatically.
+
+## Try it
+
+1. Watch the over strip. A wide or no-ball adds a run without consuming a legal delivery.
+2. Open **Scorecard** and compare the highest batting total with **Ask the match** → **Who's the top scorer?** Try asking about tomorrow's weather to see a refusal.
+3. Sign up with a display name, an email and a new password of at least eight characters. Use test details for the demo. There is no email verification or password recovery. Names, messages and rankings are public. Please do not post personal information.
+4. Pick a range and press **Lock prediction** while the preceding over is in progress. The leaderboard updates after the predicted over ends. The account button shows recent picks.
+5. Turn off the network briefly, then reconnect. The last saved score remains visible, and the client sends its last sequence number. Visit once online before testing offline mode.
+6. Use the microphone in a supported browser. The browser handles speech recognition and may use its own network service. The bell enables optional wicket notifications.
+
+## Run the complete Python app
+
+Use Python 3.12. The web assets, font and icons are included. Node is optional for the alternative Worker build and its tests.
+
+**Windows** — Extract the ZIP. Open the project folder and double-click `start-windows.cmd`. It creates a virtual environment, installs the packages and starts the server. Open [localhost](http://127.0.0.1:8000/). Keep the window open and press Ctrl+C to stop.
+
+For manual setup in PowerShell, run these commands from the project folder.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --ws websockets-sansio
+```
+
+**Linux or macOS**
+
+```sh
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --ws websockets-sansio
+```
+
+The live view is served by the web server. Opening the root HTML file directly redirects to the hosted demo. The local database is created at `data/live.sqlite3`. Its users, sessions, deliveries and picks survive restarts. No real accounts, secrets, database files or virtual environments are included.
+
+## Runtime configuration
+
+Copy `.env.example` to `.env` for optional features. The following commands assume your virtual environment is active. On Windows you can also replace `python` with `.\.venv\Scripts\python.exe`.
+
+| Setting | Purpose |
+| --- | --- |
+| `DB_PATH` | Writable persistent SQLite file. Use a local disk. |
+| `REDIS_URL` | Optional Redis pub/sub for two processes sharing the same SQLite file. |
+| `LLM_API_KEY` | Server-side key for live commentary selection, highlight selection, chat moderation and related Q&A facts. |
+| `LLM_BASE_URL` and `LLM_MODEL` | Defaults target the [Groq OpenAI-compatible API](https://console.groq.com/docs/openai) and `llama-3.1-8b-instant`. Set both when using another compatible provider. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` | Python Web Push. Generate a fresh key pair with `python -m app.push`. Use a contact URI such as `mailto:admin@example.org` for the subject. Keep the private key secret. |
+
+**AI availability.** The hosted demo has no live provider key. It uses 249 AI-written, delivery-specific lines prepared from the simulated match, deterministic scorecard answers and highlights, and a small local text classifier plus abuse filters. The Python simulator creates new innings with random outcomes and uses factual fallback lines. With a provider configured, the server sends delivery facts, questions or chat text to that provider. It accepts only valid choices from the model. Malformed answers cannot overwrite scores. An unavailable configured moderator returns HTTP 503. Provider quotas matter at one call per live ball. Check costs and rate limits before enabling an unattended deployment.
+
+**Admin.** Run `python -m app.admin admin@example.org` and use an unused address. The command prompts privately for a password. Sign up always creates a fan. No default administrator password exists. In a separate edge deployment, promote only a verified test account by its ID using the owner's D1 console. No role change endpoint is exposed.
+
+## Contract
+
+The demo match ID is `demo`. Mutating fan actions require `Authorization: Bearer <token>`. Reading the score, rankings, chat or asking a question is public.
+
+| Method | Path | Input or result |
+| --- | --- | --- |
+| GET | `/api/health` | `{"status":"ok"}` |
+| POST | `/api/auth/signup` | `{email,password,name}` → `{token,user}` |
+| POST | `/api/auth/login` | `{email,password}` → `{token,user}` |
+| POST | `/api/auth/logout` | Revoke the bearer session |
+| GET | `/api/matches` | Array of live matches with current `seq` and `nextPrediction` |
+| GET | `/api/matches/demo` | Current match, recent balls, chat, rankings and capability flags |
+| GET | `/api/matches/demo/balls?since=52` | All balls after 52 at the request snapshot in ascending order |
+| WS | `/ws?matchId=demo&since=52` | Ordered replay, one `sync` snapshot and live events |
+| POST | `/api/matches/demo/predictions` | `{innings,over,bucket}`. Read the first two values from `nextPrediction`. |
+| GET | `/api/matches/demo/predictions` | Signed-in fan's last 12 picks |
+| GET | `/api/matches/demo/leaderboard` | `{leaderboard:[...]}`, ranked by points and then exact picks |
+| GET, POST | `/api/matches/demo/chat` | Most recent messages, or `{"text":"What a match!"}` |
+| POST | `/api/matches/demo/ask` | `{"question":"Who is on strike?"}` → `{answer,seq}` |
+| POST | `/api/matches/demo/simulate` | Admin only. Advance one delivery. Python also accepts an optional `outcome` string. |
+| POST, DELETE | `/api/matches/demo/push` | Python only. Register or remove a Web Push subscription. |
+
+One-based over numbers and monotonically increasing innings IDs make the same over in different games distinct. For example, over 8 begins at 7.1. Bucket values use ASCII hyphens, `0-5`, `6-10` or `11+`. A correct prediction earns 10, a neighbouring range earns 3, and the remaining range earns 0. Stale or duplicate picks return 409. Five accepted chat messages per rolling ten seconds are allowed. Excess messages return 429 and blocked messages return 422.
+
+## Tests
+
+```sh
+python -m pip install -r requirements-test.txt
+python -m unittest discover -v
+python -m tools.integration
+python -m tools.load_test http://127.0.0.1:8000 --clients 50 --balls 8
+```
+
+The last command expects an already running server. The integration test starts its own temporary Uvicorn instance. Pass `--redis redis://127.0.0.1:6379` to the integration test to start two service instances against a local Redis. The read-only load test compares the recorded millisecond delivery timestamp to the client's clock. Synchronise clocks before measuring across machines.
+
+## Deployment options
+
+**Python with persistent storage.** Build using `docker build -t krikbuzz .`. The server honours `PORT`. Mount a writable volume at `/data` owned by UID 10001. Choose an always-on web process with HTTPS, WebSocket upgrades and a health check at `/api/health`. Keep sleeping disabled. For two local replicas plus Redis use a recent Docker Compose and `docker compose up --build`, then `python -m tools.load_test http://127.0.0.1:8000 http://127.0.0.1:8001`. The replicas share a single machine and disk.
+
+**Public demo build.** The same frontend runs on a Worker with D1. It uses an immutable two-innings simulation generated by the Python engine. Read [the implementation differences](ARCHITECTURE.md) before deploying changes. With Python dependencies installed and Node 24 available, build and test it using the following commands.
+
+```sh
+python -m tools.build_edge
+node tests/edge.mjs
+```
+
+The output is `dist/worker.mjs`. For a separate Cloudflare deployment, create a D1 database, apply `edge/0001.sql` once, copy `edge/wrangler.example.toml` to `edge/wrangler.toml` and fill in your own database ID. Bind the database as `DB`. Publish with your own Wrangler account. Set any provider key as a secret. Rebuild and redeploy the Worker after changing the client or engine. GitHub Pages serves only the link to the public service. It cannot run the WebSocket server.
+
+## Credits and scope
+
+Krikbuzz Live is a simulated cricket project built with AI assistance. No scores represent a real fixture. The stadium backdrop is AI-generated. Inter is bundled under the [SIL Open Font License](static/Inter-LICENSE.txt). The local classifier uses a small synthetic corpus and can miss abuse or flag benign messages. This demo is designed for interview and development use. See [verification notes](VERIFICATION.md) for the tested scope and limitations.
+

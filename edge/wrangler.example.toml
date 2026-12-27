@@ -1,0 +1,8 @@
+name = "krikbuzz-live"
+main = "../dist/worker.mjs"
+compatibility_date = "2025-09-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "krikbuzz"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
