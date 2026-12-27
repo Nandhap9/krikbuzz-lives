@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-[Open the match centre](https://krikbuzz-live-t20-a79c.nimbleturnip2048.chatgpt.site/) · [Architecture and interview notes](ARCHITECTURE.md) · [Repository](https://github.com/Nandhap9/krikbuzz-live)
+[Open the match centre](https://krikbuzz-lives.vercel.app/) · [Direct match server](https://krikbuzz-live-t20-a79c.nimbleturnip2048.chatgpt.site/) · [Architecture and interview notes](ARCHITECTURE.md) · [Repository](https://github.com/Nandhap9/krikbuzz-lives)
 
 Follow a simulated India vs Australia T20. Each delivery updates the scoreboard, commentary and scorecard. Fans can call the next over, follow the points table, ask a match question or chat. A match takes roughly ten minutes, then the next game starts automatically.
 
@@ -90,6 +90,10 @@ python -m tools.load_test http://127.0.0.1:8000 --clients 50 --balls 8
 The last command expects an already running server. The integration test starts its own temporary Uvicorn instance. Pass `--redis redis://127.0.0.1:6379` to the integration test to start two service instances against a local Redis. The read-only load test compares the recorded millisecond delivery timestamp to the client's clock. Synchronise clocks before measuring across machines.
 
 ## Deployment options
+
+**Vercel.** Deploy from the repository root. `vercel.json` serves the bundled `static/` client, forwards the HTTP API to the existing public Worker and routes `/ws` to a Node.js WebSocket relay in Mumbai. Both hosts share accounts, scores, chat and rankings. The Python app requires a persistent writable disk and a continuous simulator, so Vercel runs only the relay. A connection can end at the function duration limit. The browser automatically reconnects with its last sequence number.
+
+For another match server, change both the HTTP destination in `vercel.json` and the secure WebSocket URL in `api/ws.js` together. Use `npm ci` and `npm test` for the local relay test. After deployment, check [health](https://krikbuzz-lives.vercel.app/api/health) and run `python -m tools.load_test https://krikbuzz-lives.vercel.app --clients 50 --balls 5` to exercise live delivery and replay. Changes to the Worker or its database must be deployed separately.
 
 **Python with persistent storage.** Build using `docker build -t krikbuzz .`. The server honours `PORT`. Mount a writable volume at `/data` owned by UID 10001. Choose an always-on web process with HTTPS, WebSocket upgrades and a health check at `/api/health`. Keep sleeping disabled. For two local replicas plus Redis use a recent Docker Compose and `docker compose up --build`, then `python -m tools.load_test http://127.0.0.1:8000 http://127.0.0.1:8001`. The replicas share a single machine and disk.
 

@@ -1,17 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "",
+  "fluid": true,
+  "regions": ["bom1"],
   "buildCommand": "",
   "outputDirectory": "static",
   "rewrites": [
     {
-      "source": "/api/:path*",
-      "destination": "https://krikbuzz-live-t20-a79c.nimbleturnip2048.chatgpt.site/api/:path*"
+      "source": "/ws",
+      "destination": "/api/ws"
     },
     {
-      "source": "/ws",
-      "destination": "https://krikbuzz-live-t20-a79c.nimbleturnip2048.chatgpt.site/ws"
+      "source": "/api/:path*",
+      "destination": "https://krikbuzz-live-t20-a79c.nimbleturnip2048.chatgpt.site/api/:path*"
     }
   ],
   "headers": [
